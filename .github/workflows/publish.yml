@@ -20,7 +20,7 @@ jobs:
         run: |
           set -euo pipefail
           fetch() {
-            for host in api.novaexiles.com novaexiles.com; do
+            for host in voidfrontier-test.angelmorando.es api.novaexiles.com novaexiles.com; do
               if curl --fail --show-error --silent --retry 2 --max-time 300 --max-filesize 1073741824 "https://$host/distribution/$1" -o "$2"; then return 0; fi
             done
             return 1

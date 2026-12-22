@@ -1,0 +1,53 @@
+name: Publish signed clients
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: distribution
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch and authenticate signed release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            for host in api.novaexiles.com novaexiles.com; do
+              if curl --fail --show-error --silent --retry 2 --max-time 300 --max-filesize 1073741824 "https://$host/distribution/$1" -o "$2"; then return 0; fi
+            done
+            return 1
+          }
+          fetch current current
+          rev=$(cat current)
+          [[ $rev =~ ^[0-9a-f]{12}$ ]]
+          tag=build-$rev
+          pc=NovaExiles-pc-$rev.zip
+          android=NovaExiles-android-$rev.apk
+          existing=false
+          if gh release view "$tag" --json isDraft --jq .isDraft > draft && grep -qx false draft; then
+            existing=true
+            if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then exit 0; fi
+          fi
+          fetch "$rev/SHA256SUMS" SHA256SUMS
+          fetch "$rev/SHA256SUMS.sig" SHA256SUMS.sig
+          openssl dgst -sha256 -verify windows-release.pub -signature SHA256SUMS.sig SHA256SUMS
+          for file in "$pc" "$android" "$pc.sig"; do fetch "$rev/$file" "$file"; done
+          openssl dgst -sha256 -verify windows-release.pub -signature "$pc.sig" "$pc"
+          sha256sum "$pc" "$android" | cmp - SHA256SUMS
+          if [[ $existing == true ]]; then
+            gh release download "$tag" -p SHA256SUMS -D existing
+            cmp SHA256SUMS existing/SHA256SUMS
+            exit 0
+          fi
+          fetch current last
+          cmp last current
+          gh release create "$tag" --draft --prerelease --title "Nova Exiles · $rev" --notes "Windows x64 · Android ARM64 · https://novaexiles.com/" "$pc" "$android" "$pc.sig" SHA256SUMS SHA256SUMS.sig
+          gh release edit "$tag" --draft=false

@@ -2,7 +2,7 @@
 
 [Descargar para Windows y Android](https://novaexiles.com/) · [Todas las versiones de prueba](https://github.com/makotarifa/nova-exiles-releases/releases)
 
-Descomprime el ZIP en Windows y abre NovaExiles.exe. En Android utiliza el APK ARM64.
+En Windows abre el instalador .exe de la release. Si solo hay ZIP, extrae su contenido y abre NovaExiles.exe. En Android utiliza el APK ARM64.
 
 ## Verificar la descarga
 

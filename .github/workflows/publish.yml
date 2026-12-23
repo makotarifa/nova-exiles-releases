@@ -61,7 +61,15 @@ jobs:
             cmp SHA256SUMS existing/SHA256SUMS
             exit 0
           fi
+          installer=()
+          exe="NovaExiles-pc-$rev.exe"
+          if unzip -Z1 "$pc" | grep -Fx "$exe" >/dev/null; then
+            unzip -p "$pc" "$exe" > "$exe"
+            unzip -p "$pc" "$exe.sig" > "$exe.sig"
+            openssl dgst -sha256 -verify windows-release.pub -signature "$exe.sig" "$exe"
+            installer=("$exe" "$exe.sig")
+          fi
           fetch current last
           cmp last current
-          gh release create "$tag" --draft --prerelease --title "Nova Exiles · $rev" --notes "Windows x64 · Android ARM64 · https://novaexiles.com/" "$pc" "$android" "$pc.sig" SHA256SUMS SHA256SUMS.sig
+          gh release create "$tag" --draft --prerelease --title "Nova Exiles · $rev" --notes "Windows x64 · Android ARM64 · https://novaexiles.com/" "$pc" "$android" "$pc.sig" SHA256SUMS SHA256SUMS.sig "${installer[@]}"
           gh release edit "$tag" --draft=false

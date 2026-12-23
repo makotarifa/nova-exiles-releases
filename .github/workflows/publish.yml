@@ -27,7 +27,19 @@ jobs:
             done
             return 1
           }
-          fetch current current
+          # Only the initial pointer is optional. Cleanup removes it after publication.
+          origin=https://voidfrontier-test.angelmorando.es/distribution
+          if code=$(curl -sS --retry 2 --max-time 30 --max-filesize 64 -w '%{http_code}' "$origin/current" -o current); then
+            case "$code" in
+              200) ;;
+              404)
+                echo "No signed clients pending publication."
+                exit 0 ;;
+              *) fetch current current ;;
+            esac
+          else
+            fetch current current
+          fi
           rev=$(cat current)
           [[ $rev =~ ^[0-9a-f]{12}$ ]]
           tag=build-$rev

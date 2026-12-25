@@ -5,9 +5,16 @@ on:
   schedule:
     - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
+    inputs:
+      verify_revision:
+        description: "Optional 12-character revision to verify without publishing"
+        required: false
+        type: string
 permissions:
   contents: write
-concurrency: distribution
+concurrency:
+  group: distribution
+  cancel-in-progress: false
 jobs:
   publish:
     runs-on: ubuntu-latest
@@ -16,60 +23,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Fetch and authenticate signed release
+      - name: Test concurrent delivery and signature checks
+        run: python3 -m unittest discover -s publisher -v
+      - name: Verify published assets or publish signed clients
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          fetch() {
-            for host in voidfrontier-test.angelmorando.es api.novaexiles.com novaexiles.com; do
-              if curl --fail --show-error --silent --retry 2 --max-time 300 --max-filesize 1073741824 "https://$host/distribution/$1" -o "$2"; then return 0; fi
-            done
-            return 1
-          }
-          # Only the initial pointer is optional. Cleanup removes it after publication.
-          origin=https://voidfrontier-test.angelmorando.es/distribution
-          if code=$(curl -sS --retry 2 --max-time 30 --max-filesize 64 -w '%{http_code}' "$origin/current" -o current); then
-            case "$code" in
-              200) ;;
-              404)
-                echo "No signed clients pending publication."
-                exit 0 ;;
-              *) fetch current current ;;
-            esac
-          else
-            fetch current current
-          fi
-          rev=$(cat current)
-          [[ $rev =~ ^[0-9a-f]{12}$ ]]
-          tag=build-$rev
-          pc=NovaExiles-pc-$rev.zip
-          android=NovaExiles-android-$rev.apk
-          existing=false
-          if gh release view "$tag" --json isDraft --jq .isDraft > draft && grep -qx false draft; then
-            existing=true
-            if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then exit 0; fi
-          fi
-          fetch "$rev/SHA256SUMS" SHA256SUMS
-          fetch "$rev/SHA256SUMS.sig" SHA256SUMS.sig
-          openssl dgst -sha256 -verify windows-release.pub -signature SHA256SUMS.sig SHA256SUMS
-          for file in "$pc" "$android" "$pc.sig"; do fetch "$rev/$file" "$file"; done
-          openssl dgst -sha256 -verify windows-release.pub -signature "$pc.sig" "$pc"
-          sha256sum "$pc" "$android" | cmp - SHA256SUMS
-          if [[ $existing == true ]]; then
-            gh release download "$tag" -p SHA256SUMS -D existing
-            cmp SHA256SUMS existing/SHA256SUMS
-            exit 0
-          fi
-          installer=()
-          exe="NovaExiles-pc-$rev.exe"
-          if unzip -Z1 "$pc" | grep -Fx "$exe" >/dev/null; then
-            unzip -p "$pc" "$exe" > "$exe"
-            unzip -p "$pc" "$exe.sig" > "$exe.sig"
-            openssl dgst -sha256 -verify windows-release.pub -signature "$exe.sig" "$exe"
-            installer=("$exe" "$exe.sig")
-          fi
-          fetch current last
-          cmp last current
-          gh release create "$tag" --draft --prerelease --title "Nova Exiles · $rev" --notes "Windows x64 · Android ARM64 · https://novaexiles.com/" "$pc" "$android" "$pc.sig" SHA256SUMS SHA256SUMS.sig "${installer[@]}"
-          gh release edit "$tag" --draft=false
+          GH_REPO: ${{ github.repository }}
+          INCOMING_SUBJECT: ${{ github.event.head_commit.message }}
+          VERIFY_REVISION: ${{ inputs.verify_revision }}
+        run: python3 publisher/publish.py
